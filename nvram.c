@@ -20,6 +20,7 @@
 
 #include "nvram.h"
 #include "config.h"
+#include "libinject_syscall.h"
 #include "portalcall.h"
 #include "strings.h"
 
@@ -48,14 +49,14 @@ static int _libinject_dir_lock() {
     if(dirfd < 0) {
        PRINT_MSG("Couldn't open %s\n", MOUNT_POINT);
     }
-    if(syscall(SYS_flock, dirfd, LOCK_EX) < 0) {
+    if(libinject_syscall6(SYS_flock, dirfd, LOCK_EX, 0, 0, 0, 0) < 0) {
        PRINT_MSG("Couldn't lock %s\n", MOUNT_POINT);
     }
     return dirfd;
 }
 
 static void _libinject_dir_unlock(int dirfd) {
-    if(syscall(SYS_flock, dirfd, LOCK_UN) < 0) {
+    if(libinject_syscall6(SYS_flock, dirfd, LOCK_UN, 0, 0, 0, 0) < 0) {
        PRINT_MSG("Couldn't unlock %s\n", MOUNT_POINT);
     }
     close(dirfd);

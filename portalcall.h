@@ -2,9 +2,9 @@
 #define LIBNVRAM_PORTALCALL_H
 
 #include <stdint.h>
-#include <sys/socket.h>
 #include <sys/syscall.h>
-#include <unistd.h>
+
+#include "libinject_syscall.h"
 
 #if __SIZEOF_POINTER__ == 8
 #define PORTAL_MAGIC ((unsigned long)0xc1d1e1f1)
@@ -12,10 +12,12 @@
 #define PORTAL_MAGIC ((unsigned int)0xc1d1e1f1)
 #endif
 
+/* Returns the value penguin's handler returned, unchanged. */
 static inline unsigned long portal_call(unsigned long user_magic, int argc,
                                         const uint64_t *args)
 {
-    return (unsigned long)syscall(SYS_sendto, PORTAL_MAGIC, user_magic, argc, args, 0, 0);
+    return (unsigned long)libinject_syscall6(SYS_sendto, PORTAL_MAGIC, user_magic, argc,
+                                             (unsigned long)args, 0, 0);
 }
 
 static inline unsigned long portal_call2(unsigned long user_magic, uint64_t a1,
