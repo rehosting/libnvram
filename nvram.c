@@ -1,33 +1,27 @@
-#include <dirent.h>
-#include <errno.h>
-#include <limits.h>
-#include <mntent.h>
 #include <stdarg.h>
 #include <stdio.h>
-#include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
-#include <sys/ipc.h>
-#include <sys/mount.h>
-#include <sys/sem.h>
-#include <sys/stat.h>
-#include <sys/types.h>
 #include <sys/file.h>
-#include <sys/syscall.h>
-#include <unistd.h>
-#include <mntent.h>
-#include <fcntl.h>
 
 #include "nvram.h"
 #include "config.h"
-#include "libinject_syscall.h"
+#include "libinject_libc.h"
 #include "portalcall.h"
 #include "strings.h"
 
-// https://lkml.org/lkml/2007/3/9/10
-#define ARRAY_SIZE(arr) (sizeof(arr) / sizeof((arr)[0]) + sizeof(typeof(int[1 - 2 * !!__builtin_types_compatible_p(typeof(arr), typeof(&arr[0]))])) * 0)
+/* What nvram_get returns is freed by the program, so it has to come from the
+ * program's own malloc. The program's format strings and va_lists go to its own
+ * libc too. A program without one of these can't use the functions that need
+ * it: they fail. */
+LIBINJECT_OPTIONAL(malloc);
+LIBINJECT_OPTIONAL(vsnprintf);
+LIBINJECT_OPTIONAL(vsscanf);
 
+/* Debugging only: DEBUG=1 makes lib_inject need the target's stderr and fprintf. */
 #define PRINT_MSG(fmt, ...) do { if (DEBUG) { fprintf(stderr, "%s: "fmt, __FUNCTION__, __VA_ARGS__); } } while (0)
+
+/* A key is one file name, so a longer one can't exist. */
+#define KEY_PATH_SIZE (sizeof(MOUNT_POINT) + NAME_MAX)
 
 /* Global variables */
 static int init = 0;
@@ -45,7 +39,7 @@ static int _libinject_dir_lock() {
         libinject_nvram_init();
     }
 
-    dirfd = open(MOUNT_POINT, O_DIRECTORY | O_RDONLY);
+    dirfd = libinject_open(MOUNT_POINT, O_DIRECTORY | O_RDONLY);
     if(dirfd < 0) {
        PRINT_MSG("Couldn't open %s\n", MOUNT_POINT);
     }
@@ -59,8 +53,40 @@ static void _libinject_dir_unlock(int dirfd) {
     if(libinject_syscall6(SYS_flock, dirfd, LOCK_UN, 0, 0, 0, 0) < 0) {
        PRINT_MSG("Couldn't unlock %s\n", MOUNT_POINT);
     }
-    close(dirfd);
+    libinject_close(dirfd);
     return;
+}
+
+// Sets path to key's file. Returns 0 if key is too long to be a file name.
+static int _libinject_key_path(char path[KEY_PATH_SIZE], const char *key) {
+    path[0] = '\0';
+    libinject_append(path, KEY_PATH_SIZE, MOUNT_POINT);
+    return libinject_append(path, KEY_PATH_SIZE, key);
+}
+
+// Tells the host about an access, if it asked for that kind (an NVRAM_LOG_*).
+static void _libinject_report(int kind, unsigned long op, const char *path, const char *val) {
+    if (!(logging_enabled & kind)) return;
+    while ((int)portal_call2(op, (unsigned long)path,
+                             val ? (unsigned long)val : libinject_strlen(path)) == 1) {
+        PAGE_IN(path);
+        if (val) PAGE_IN(val);
+    }
+}
+
+// Formats into a buffer of BUFFER_SIZE bytes. Returns 0 if the program has no vsnprintf.
+static int _libinject_format(char *buf, const char *fmt, va_list va) {
+    if (!vsnprintf) return 0;
+    vsnprintf(buf, BUFFER_SIZE, fmt, va);
+    return 1;
+}
+
+// A copy of s that the program can free().
+static char *_libinject_strdup(const char *s) {
+    size_t size = libinject_strlen(s) + 1;
+    char *copy = malloc ? malloc(size) : NULL;
+    if (copy) libinject_memcpy(copy, s, size);
+    return copy;
 }
 
 int libinject_ret_1() {
@@ -100,10 +126,10 @@ int libinject_nvram_reset(void) {
 }
 
 int libinject_nvram_clear(void) {
-    char path[PATH_MAX] = MOUNT_POINT;
-    struct dirent *entry;
+    char path[KEY_PATH_SIZE];
+    const char *name;
+    libinject_dir dir;
     int ret = E_SUCCESS;
-    DIR *dir;
     int dirfd;
     int rv;
 
@@ -111,38 +137,31 @@ int libinject_nvram_clear(void) {
 
     dirfd = _libinject_dir_lock();
 
-    if (!(dir = opendir(MOUNT_POINT))) {
+    if (!libinject_opendir(&dir, MOUNT_POINT)) {
         _libinject_dir_unlock(dirfd);
         PRINT_MSG("Unable to open directory %s!\n", MOUNT_POINT);
         return E_FAILURE;
     }
 
-    while ((entry = readdir(dir))) {
-        if (!strncmp(entry->d_name, ".", 1) || !strcmp(entry->d_name, "..")) {
-            PRINT_MSG("Skipping %s\n", entry->d_name);
+    while ((name = libinject_readdir(&dir))) {
+        if (name[0] == '.') {
+            PRINT_MSG("Skipping %s\n", name);
             continue;
         }
 
-        strncpy(path + strlen(MOUNT_POINT), entry->d_name, ARRAY_SIZE(path) - ARRAY_SIZE(MOUNT_POINT) - 1);
-        path[PATH_MAX - 1] = '\0';
-
+        _libinject_key_path(path, name);
         PRINT_MSG("%s\n", path);
 
-        if (unlink(path) == -1 && errno != ENOENT) {
+        rv = libinject_unlink(path);
+        if (rv < 0 && rv != -LIBINJECT_ENOENT) {
             PRINT_MSG("Unable to unlink %s!\n", path);
             ret = E_FAILURE;
         }
         // Clear is really a bunch of unsets
-        if (logging_enabled & NVRAM_LOG_SET) {
-            rv = portal_call2(110, (unsigned long)path, strlen(path));
-            while (rv == 1) {
-                PAGE_IN(path);
-                rv = portal_call2(110, (unsigned long)path, strlen(path));
-            }
-        }
+        _libinject_report(NVRAM_LOG_SET, 110, path, NULL);
     }
 
-    closedir(dir);
+    libinject_close(dir.fd);
     _libinject_dir_unlock(dirfd);
     return ret;
 }
@@ -153,107 +172,89 @@ int libinject_nvram_close(void) {
 }
 
 int libinject_nvram_list_add(const char *key, const char *val) {
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
-    char *pos;
+    char temp[BUFFER_SIZE];
 
-    PRINT_MSG("%s = %s + %s\n", val, temp, key);
+    PRINT_MSG("%s + %s\n", key, val);
 
     if (libinject_nvram_get_buf(key, temp, BUFFER_SIZE) != E_SUCCESS) {
-        free(temp);
         return libinject_nvram_set(key, val);
     }
 
     if (!key || !val) {
-        free(temp);
         return E_FAILURE;
     }
 
-    if (strlen(temp) + 1 + strlen(val) + 1 > BUFFER_SIZE) {
-        free(temp);
+    if (libinject_strlen(temp) + 1 + libinject_strlen(val) + 1 > BUFFER_SIZE) {
         return E_FAILURE;
     }
 
-    // This will overwrite the temp buffer, but it is OK
     if (libinject_nvram_list_exist(key, val, LIST_MAGIC) != NULL) {
-        free(temp);
         return E_SUCCESS;
     }
 
     // Replace terminating NULL of list with LIST_SEP
-    pos = temp + strlen(temp);
-    if (pos != temp) {
-        *pos++ = LIST_SEP[0];
+    if (temp[0]) {
+        libinject_append(temp, BUFFER_SIZE, LIST_SEP);
     }
+    libinject_append(temp, BUFFER_SIZE, val);
 
-    if (strcpy(pos, val) != pos) {
-        free(temp);
-        return E_FAILURE;
-    }
-
-    int ret = libinject_nvram_set(key, temp);
-    free(temp);
-    return ret;
+    return libinject_nvram_set(key, temp);
 }
 
 char *libinject_nvram_list_exist(const char *key, const char *val, int magic) {
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return (magic == LIST_MAGIC) ? NULL : (char *)E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
-    char *pos = NULL;
+    // Static, as the result points into it.
+    static char match[BUFFER_SIZE];
+    char temp[BUFFER_SIZE];
+    char *pos, *end;
 
     if (libinject_nvram_get_buf(key, temp, BUFFER_SIZE) != E_SUCCESS) {
-        free(temp);
         return (magic == LIST_MAGIC) ? NULL : (char *)E_FAILURE;
     }
 
     PRINT_MSG("%s ?in %s (%s)\n", val, key, temp);
 
     if (!val) {
-        free(temp);
         return (magic == LIST_MAGIC) ? NULL : (char *) E_FAILURE;
     }
 
-    while ((pos = strtok(!pos ? temp : NULL, LIST_SEP))) {
-        if (!strcmp(pos + 1, val)) {
-            char *result = (magic == LIST_MAGIC) ? pos + 1 : (char *) E_SUCCESS;
-            free(temp);
-            return result;
+    for (pos = temp; *pos; pos = end) {
+        if (*pos == LIST_SEP[0]) {
+            end = pos + 1;
+            continue;
+        }
+        for (end = pos; *end && *end != LIST_SEP[0]; end++);
+        if (*end) *end++ = '\0';
+        if (!libinject_strcmp(pos + 1, val)) {
+            if (magic != LIST_MAGIC) return (char *) E_SUCCESS;
+            match[0] = '\0';
+            libinject_append(match, sizeof(match), pos + 1);
+            return match;
         }
     }
-    free(temp);
     return (magic == LIST_MAGIC) ? NULL : (char *) E_FAILURE;
 }
 
 int libinject_nvram_list_del(const char *key, const char *val) {
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
+    char temp[BUFFER_SIZE];
     char *pos;
 
     if (libinject_nvram_get_buf(key, temp, BUFFER_SIZE) != E_SUCCESS) {
-        free(temp);
         return E_SUCCESS;
     }
 
     PRINT_MSG("%s = %s - %s\n", key, temp, val);
 
     if (!val) {
-        free(temp);
         return E_FAILURE;
     }
 
-    // This will overwrite the temp buffer, but it is OK.
     if ((pos = libinject_nvram_list_exist(key, val, LIST_MAGIC))) {
         while (*pos && *pos != LIST_SEP[0]) {
             *pos++ = LIST_SEP[0];
         }
     }
 
-    int ret = libinject_nvram_set(key, temp);
-    free(temp);
-    return ret;
+    return libinject_nvram_set(key, temp);
 }
 
 char *libinject_nvram_get(const char *key) {
@@ -264,17 +265,13 @@ char *libinject_nvram_get(const char *key) {
         asm ("move %0, $a1" :"=r"(key));
     }
 #endif
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return NULL;
-    memset(temp, 0, BUFFER_SIZE);
-    char *result = (libinject_nvram_get_buf(key, temp, BUFFER_SIZE) == E_SUCCESS) ? strndup(temp, BUFFER_SIZE) : NULL;
-    free(temp);
-    return result;
+    char temp[BUFFER_SIZE];
+    return libinject_nvram_get_buf(key, temp, BUFFER_SIZE) == E_SUCCESS ? _libinject_strdup(temp) : NULL;
 }
 
 char *libinject_nvram_safe_get(const char *key) {
     char* ret = libinject_nvram_get(key);
-    return ret ? ret : strdup("");
+    return ret ? ret : _libinject_strdup("");
 }
 
 char *libinject_nvram_default_get(const char *key, const char *val) {
@@ -294,24 +291,20 @@ char *libinject_nvram_default_get(const char *key, const char *val) {
 }
 
 int libinject_nvram_get_buf(const char *key, char *buf, size_t sz) {
-    memset(buf, 0, sz);
-    char *path = malloc(PATH_MAX);
-    if (!path) return E_FAILURE;
-    strncpy(path, MOUNT_POINT, PATH_MAX - 1);
-    path[PATH_MAX - 1] = '\0';
-    FILE *f;
+    char path[KEY_PATH_SIZE];
+    size_t len;
+    long got;
+    int fd;
     int dirfd;
-    int rv;
 
     if (!buf) {
         PRINT_MSG("NULL output buffer, key: %s!\n", key);
-        free(path);
         return E_FAILURE;
     }
+    libinject_memzero(buf, sz);
 
     if (!key) {
         PRINT_MSG("NULL input key, buffer: %s!\n", buf);
-        free(path);
 #ifdef FIRMAE_NVRAM
             return E_SUCCESS;
 #else
@@ -321,17 +314,12 @@ int libinject_nvram_get_buf(const char *key, char *buf, size_t sz) {
 
     PRINT_MSG("%s\n", key);
 
-    strncat(path, key, PATH_MAX - strlen(path) - 1);
-
     // Before taking the lock, check if the key exists, if not bail
-    if (access(path, F_OK) != 0) {
+    if (!_libinject_key_path(path, key) || !libinject_exists(path)) {
         if (!init) {
             libinject_nvram_init();
         }
-        if (logging_enabled & NVRAM_LOG_GET) {
-            rv = portal_call2(107, (unsigned long)path, strlen(path));
-        }
-        free(path);
+        _libinject_report(NVRAM_LOG_GET, 107, path, NULL);
 #ifdef FIRMAE_NVRAM
         // Key doesn't exist, set default empty value
         buf[0] = '\0';
@@ -343,21 +331,12 @@ int libinject_nvram_get_buf(const char *key, char *buf, size_t sz) {
 
     dirfd = _libinject_dir_lock();
 
-    if ((f = fopen(path, "rb")) == NULL) {
+    if ((fd = libinject_open(path, O_RDONLY)) < 0) {
         // We just checked without the lock, but it's empty after we took the lock
         // Someone must have just deleted it. Slow path but not wrong.
         _libinject_dir_unlock(dirfd);
         PRINT_MSG("Unable to open key: %s! Set default value to \"\"\n", path);
-
-        if (logging_enabled & NVRAM_LOG_GET) {
-            rv = portal_call2(107, (unsigned long)path, strlen(path));
-            while (rv == 1) {
-                PAGE_IN(path);
-                rv = portal_call2(107, (unsigned long)path, strlen(path));
-            }
-        }
-        free(path);
-
+        _libinject_report(NVRAM_LOG_GET, 107, path, NULL);
 #ifdef FIRMAE_NVRAM
             //If key value is not found, make the default value to ""
             //if (!strcmp(key, "noinitrc")) // Weird magic constant from FirmAE
@@ -367,342 +346,265 @@ int libinject_nvram_get_buf(const char *key, char *buf, size_t sz) {
 #else
             return E_FAILURE;
 #endif
-
     }
-    else
-    {
-        PRINT_MSG("\n\n[NVRAM] %d %s\n\n", (int)strlen(key), key);
 
-        // success
-        if (logging_enabled & NVRAM_LOG_GET) {
-            rv = portal_call2(108, (unsigned long)path, strlen(path));
-            while (rv == 1) {
-                PAGE_IN(path);
-                rv = portal_call2(108, (unsigned long)path, strlen(path));
-            }
-        }
-    }
+    PRINT_MSG("\n\n[NVRAM] %d %s\n\n", (int)libinject_strlen(key), key);
+    _libinject_report(NVRAM_LOG_GET, 108, path, NULL);
 
     buf[0] = '\0';
-    char tmp[sz];
-    while(fgets(tmp, sz, f)) {
-        strncat (buf, tmp, sz);
+    if (sz > 1 && (got = libinject_read(fd, buf, sz - 1)) > 0) {
+        // The value is a string: clear anything after its end.
+        len = libinject_strlen(buf);
+        libinject_memzero(buf + len, got - len);
     }
 
-    fclose(f);
+    libinject_close(fd);
     _libinject_dir_unlock(dirfd);
-    free(path);
     PRINT_MSG("= \"%s\"\n", buf);
 
     return E_SUCCESS;
 }
 
 int libinject_nvram_get_int(const char *key) {
-    char *path = malloc(PATH_MAX);
-    if (!path) return E_FAILURE;
-    strncpy(path, MOUNT_POINT, PATH_MAX - 1);
-    path[PATH_MAX - 1] = '\0';
-    FILE *f;
-    char buf[32]; // Buffer to store ASCII representation of the integer
+    char path[KEY_PATH_SIZE];
+    char buf[32]; // The integer's ASCII representation, or its bytes
+    const char *endptr;
     int ret = 0;
     int dirfd;
+    int fd;
+    long got, val;
 
     if (!key) {
         PRINT_MSG("%s\n", "NULL key!");
-        free(path);
         return E_FAILURE;
     }
 
     PRINT_MSG("%s\n", key);
 
-    strncat(path, key, PATH_MAX - strlen(path) - 1);
-
     // Before taking the lock, check if the key exists, if not bail
-    if (access(path, F_OK) != 0) {
-        free(path);
+    if (!_libinject_key_path(path, key) || !libinject_exists(path)) {
         return E_FAILURE;
     }
 
     dirfd = _libinject_dir_lock();
 
-    // Try to open the file
-    if ((f = fopen(path, "rb")) == NULL) {
+    if ((fd = libinject_open(path, O_RDONLY)) < 0) {
         PRINT_MSG("Unable to open key: %s!\n", path);
-        free(path);
         _libinject_dir_unlock(dirfd);
         return E_FAILURE;
     }
-
-    // Attempt to read the ASCII representation of the integer
-    if (fgets(buf, sizeof(buf), f) != NULL) {
-        // Attempt to convert the read string to an integer
-        char *endptr;
-        long val = strtol(buf, &endptr, 10);
-
-        // Check for conversion errors (no digits found or not all string parsed)
-        if ((endptr != buf && *endptr == '\n') || *endptr == '\0') {
-            ret = (int)val; // Successfully converted ASCII to integer
-        } else {
-            // Reset file pointer and try reading as binary integer
-            fseek(f, 0, SEEK_SET);
-            if (fread(&ret, sizeof(ret), 1, f) != 1) {
-                PRINT_MSG("Unable to read key as binary int: %s!\n", path);
-                fclose(f);
-                _libinject_dir_unlock(dirfd);
-                free(path);
-                return E_FAILURE;
-            }
-        }
-    } else {
-        fclose(f);
-        _libinject_dir_unlock(dirfd);
-        PRINT_MSG("Unable to read key: %s!\n", path);
-        free(path);
-        return E_FAILURE;
-    }
-
-    fclose(f);
+    got = libinject_read(fd, buf, sizeof(buf) - 1);
+    libinject_close(fd);
     _libinject_dir_unlock(dirfd);
-    free(path);
+
+    if (got <= 0) {
+        PRINT_MSG("Unable to read key: %s!\n", path);
+        return E_FAILURE;
+    }
+    buf[got] = '\0';
+
+    // Attempt to convert the read string to an integer
+    val = libinject_strtol(buf, &endptr);
+    if ((endptr != buf && *endptr == '\n') || *endptr == '\0') {
+        ret = (int)val; // Successfully converted ASCII to integer
+    } else if (got >= (long)sizeof(ret)) {
+        libinject_memcpy(&ret, buf, sizeof(ret)); // A binary integer
+    } else {
+        PRINT_MSG("Unable to read key as binary int: %s!\n", path);
+        return E_FAILURE;
+    }
+
     PRINT_MSG("= %d\n", ret);
     return ret;
 }
 
 int libinject_nvram_getall(char *buf, size_t len) {
-    char *path = malloc(PATH_MAX);
-    if (!path) return E_FAILURE;
-    strncpy(path, MOUNT_POINT, PATH_MAX - 1);
-    path[PATH_MAX - 1] = '\0';
-    struct dirent *entry;
-    size_t pos = 0, ret;
-    DIR *dir;
-    FILE *f;
+    char path[KEY_PATH_SIZE];
+    const char *name;
+    libinject_dir dir;
+    size_t pos = 0;
+    long got;
+    int ret = E_SUCCESS;
     int dirfd;
+    int fd;
 
     if (!buf || !len) {
         PRINT_MSG("%s\n", "NULL buffer or zero length!");
-        free(path);
         return E_FAILURE;
     }
 
     dirfd = _libinject_dir_lock();
 
-    if (!(dir = opendir(MOUNT_POINT))) {
+    if (!libinject_opendir(&dir, MOUNT_POINT)) {
         _libinject_dir_unlock(dirfd);
         PRINT_MSG("Unable to open directory %s!\n", MOUNT_POINT);
-        free(path);
         return E_FAILURE;
     }
 
-    while ((entry = readdir(dir))) {
-        if (!strncmp(entry->d_name, ".", 1) || !strcmp(entry->d_name, "..")) {
+    while (ret == E_SUCCESS && (name = libinject_readdir(&dir))) {
+        if (name[0] == '.') {
             continue;
         }
 
-        strncpy(path + strlen(MOUNT_POINT), entry->d_name, PATH_MAX - strlen(MOUNT_POINT) - 1);
-        path[PATH_MAX - 1] = '\0';
-
-        if ((ret = snprintf(buf + pos, len - pos, "%s=", entry->d_name)) != strlen(entry->d_name) + 1) {
-            closedir(dir);
-            _libinject_dir_unlock(dirfd);
+        // Each entry is "key=value", with a NUL
+        if (pos >= len) {
+            ret = E_FAILURE;
+            break;
+        }
+        buf[pos] = '\0';
+        if (!libinject_append(buf + pos, len - pos, name) ||
+            !libinject_append(buf + pos, len - pos, "=")) {
             PRINT_MSG("Unable to append key %s!\n", buf + pos);
-            free(path);
-            return E_FAILURE;
+            ret = E_FAILURE;
+            break;
         }
+        pos += libinject_strlen(buf + pos);
 
-        pos += ret;
-
-        if ((f = fopen(path, "rb")) == NULL) {
+        _libinject_key_path(path, name);
+        if ((fd = libinject_open(path, O_RDONLY)) < 0) {
             PRINT_MSG("Unable to open key: %s!\n", path);
-            closedir(dir);
-            _libinject_dir_unlock(dirfd);
-            free(path);
-            return E_FAILURE;
+            ret = E_FAILURE;
+            break;
         }
-        // Determine file size
-        fseek(f, 0, SEEK_END);
-        long filesize = ftell(f);
-        rewind(f);
-        if (filesize < 0) filesize = 0;
-        char *temp = malloc(filesize + 1);
-        if (!temp) {
-            PRINT_MSG("Unable to allocate buffer for key: %s!\n", path);
-            fclose(f);
-            closedir(dir);
-            _libinject_dir_unlock(dirfd);
-            free(path);
-            return E_FAILURE;
-        }
-        ret = fread(temp, 1, filesize, f);
-        if (ferror(f)) {
+        got = libinject_read(fd, buf + pos, len - pos);
+        if (got < 0 || (size_t)got == len - pos) {
             PRINT_MSG("Unable to read key: %s!\n", path);
-            free(temp);
-            fclose(f);
-            closedir(dir);
-            _libinject_dir_unlock(dirfd);
-            free(path);
-            return E_FAILURE;
+            buf[pos] = '\0';
+            ret = E_FAILURE;
+        } else {
+            buf[pos + got] = '\0';
+            pos += got + 1;
         }
-        memcpy(buf + pos, temp, ret);
-        buf[pos + ret] = '\0';
-        pos += ret + 1;
-        free(temp);
-        fclose(f);
+        libinject_close(fd);
     }
 
-    closedir(dir);
+    libinject_close(dir.fd);
     _libinject_dir_unlock(dirfd);
-    free(path);
-    return E_SUCCESS;
+    return ret;
 }
 
 int libinject_nvram_set(const char *key, const char *val) {
-    char *path = malloc(PATH_MAX);
-    if (!path) return E_FAILURE;
-    strncpy(path, MOUNT_POINT, PATH_MAX - 1);
-    path[PATH_MAX - 1] = '\0';
-    FILE *f;
+    char path[KEY_PATH_SIZE];
+    int fits;
     int dirfd;
+    int fd;
     int rv;
 
     if (!key || !val) {
         PRINT_MSG("%s\n", "NULL key or value!");
-        free(path);
         return E_FAILURE;
     }
 
     PRINT_MSG("%s = \"%s\"\n", key, val);
 
-    strncat(path, key, PATH_MAX - strlen(path) - 1);
+    fits = _libinject_key_path(path, key);
 
     if (!init) {
         libinject_nvram_init();
     }
 
-    if (logging_enabled & NVRAM_LOG_SET) {
-        rv = portal_call2(109, (unsigned long)path, (unsigned long)val);
-        while (rv == 1) {
-            PAGE_IN(path);
-            rv = portal_call2(109, (unsigned long)path, (unsigned long)val);
-        }
+    _libinject_report(NVRAM_LOG_SET, 109, path, val);
+
+    if (!fits) {
+        PRINT_MSG("Key too long: %s!\n", key);
+        return E_FAILURE;
     }
 
     dirfd = _libinject_dir_lock();
 
-    if ((f = fopen(path, "wb")) == NULL) {
+    if ((fd = libinject_open(path, O_WRONLY | O_CREAT | O_TRUNC)) < 0) {
         _libinject_dir_unlock(dirfd);
         PRINT_MSG("Unable to open key: %s!\n", path);
-        free(path);
         return E_FAILURE;
     }
 
-    if (fwrite(val, sizeof(*val), strlen(val), f) != strlen(val)) {
-        fclose(f);
-        _libinject_dir_unlock(dirfd);
+    rv = libinject_write(fd, val, libinject_strlen(val));
+    libinject_close(fd);
+    _libinject_dir_unlock(dirfd);
+    if (rv < 0) {
         PRINT_MSG("Unable to write value: %s to key: %s!\n", val, path);
-        free(path);
         return E_FAILURE;
     }
     PRINT_MSG("Wrote value: %s to key: %s!\n", val, path);
-
-    fclose(f);
-    _libinject_dir_unlock(dirfd);
-    free(path);
     return E_SUCCESS;
 }
 
 int libinject_nvram_set_int(const char *key, const int val) {
     // Store ints as their decimal string, like vendor libnvram does
-    // (snprintf + nvram_set). nvram_get/get_buf/match/getall return the
+    // ("%d" + nvram_set). nvram_get/get_buf/match/getall return the
     // stored bytes verbatim, so a raw binary int reads back as garbage
     // through every string accessor; nvram_get_int parses the text.
-    char buf[16];
+    char buf[12];
 
     if (!key) {
         PRINT_MSG("%s\n", "NULL key!");
         return E_FAILURE;
     }
 
-    snprintf(buf, sizeof(buf), "%d", val);
+    libinject_itoa(buf, val);
     return libinject_nvram_set(key, buf);
 }
 
 int libinject_nvram_unset(const char *key) {
-    size_t path_len = strlen(MOUNT_POINT) + strlen(key) + 1;
-    char *path = malloc(path_len);
+    char path[KEY_PATH_SIZE];
+    int fits;
     int dirfd;
     int rv;
 
     if (!key) {
         PRINT_MSG("%s\n", "NULL key!");
-        free(path);
         return E_FAILURE;
     }
-    // Truncate key if too long
-    size_t max_key_len = PATH_MAX - strlen(MOUNT_POINT) - 1;
-    char truncated_key[PATH_MAX];
-    strncpy(truncated_key, key, max_key_len);
-    truncated_key[max_key_len] = '\0';
 
-    PRINT_MSG("%s\n", truncated_key);
+    PRINT_MSG("%s\n", key);
 
-    snprintf(path, path_len, "%s%s", MOUNT_POINT, truncated_key);
+    fits = _libinject_key_path(path, key);
 
     if (!init) {
         libinject_nvram_init();
     }
 
-    if (logging_enabled & NVRAM_LOG_SET) {
-        rv = portal_call2(110, (unsigned long)path, strlen(path));
-        while (rv == 1) {
-            PAGE_IN(path);
-            rv = portal_call2(110, (unsigned long)path, strlen(path));
-        }
+    _libinject_report(NVRAM_LOG_SET, 110, path, NULL);
+
+    if (!fits) {
+        PRINT_MSG("Key too long: %s!\n", key);
+        return E_FAILURE;
     }
 
     dirfd = _libinject_dir_lock();
-    if (unlink(path) == -1 && errno != ENOENT) {
-        _libinject_dir_unlock(dirfd);
+    rv = libinject_unlink(path);
+    _libinject_dir_unlock(dirfd);
+    if (rv < 0 && rv != -LIBINJECT_ENOENT) {
         PRINT_MSG("Unable to unlink %s!\n", path);
-        free(path);
         return E_FAILURE;
     }
-    _libinject_dir_unlock(dirfd);
-    free(path);
     return E_SUCCESS;
 }
 
 int libinject_nvram_safe_unset(const char *key) {
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_SUCCESS;
-    memset(temp, 0, BUFFER_SIZE);
+    char temp[BUFFER_SIZE];
     if (libinject_nvram_get_buf(key, temp, BUFFER_SIZE) == E_SUCCESS) {
       libinject_nvram_unset(key);
     }
-    free(temp);
     return E_SUCCESS;
 }
 
 int libinject_nvram_match(const char *key, const char *val) {
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
+    char temp[BUFFER_SIZE];
     if (!key) {
-        free(temp);
         PRINT_MSG("%s\n", "NULL key!");
         return E_FAILURE;
     }
 
     if (libinject_nvram_get_buf(key, temp, BUFFER_SIZE) != E_SUCCESS) {
-        free(temp);
         return !val ? E_SUCCESS : E_FAILURE;
     }
 
     PRINT_MSG("%s (%s) ?= \"%s\"\n", key, temp, val);
 
-    int cmp = strncmp(temp, val, BUFFER_SIZE);
-    free(temp);
-    if (cmp) {
+    // Not a plain comparison: this one reports what a key set to TARGET_VALUE is
+    // compared with.
+    if (libinject_strncmp(temp, val, BUFFER_SIZE)) {
         PRINT_MSG("%s\n", "false");
         return E_FAILURE;
     }
@@ -724,7 +626,7 @@ int libinject_nvram_invmatch(const char *key, const char *val) {
 int libinject_nvram_commit(void) {
     int dirfd;
     dirfd = _libinject_dir_lock();
-    sync();
+    libinject_syscall6(SYS_sync, 0, 0, 0, 0, 0, 0);
     _libinject_dir_unlock(dirfd);
 
     return E_SUCCESS;
@@ -732,59 +634,39 @@ int libinject_nvram_commit(void) {
 
 int libinject_parse_nvram_from_file(const char *file)
 {
-    FILE *f;
-    char *buffer;
-    int fileLen=0;
+    #define LEN 1024
+    char chunk[256];
+    char key[LEN + 1], val[LEN + 1];
+    int i, j=0, k=0, left=1;
+    long got;
+    int fd = libinject_open(file, O_RDONLY);
 
-    if((f = fopen(file, "rb")) == NULL){
+    if (fd < 0) {
         PRINT_MSG("Unable to open file: %s!\n", file);
         return E_FAILURE;
     }
 
-    /* Get file length */
-    fseek(f, 0, SEEK_END);
-    fileLen = ftell(f);
-    rewind(f);
+    /* The file is a list of "key=value", each with its null byte */
+    while ((got = libinject_read(fd, chunk, sizeof(chunk))) > 0) {
+        for (i = 0; i < got; i++) {
+            char c = chunk[i];
 
-    /* Allocate memory */
-    buffer = (char*)malloc(sizeof(char) *fileLen);
-    int rv = fread(buffer, 1, fileLen, f);
-    if (rv != fileLen) {
-        PRINT_MSG("Unable to read file: %s: %d!\n", file, rv);
-        free(buffer);
-        fclose(f);
-        return E_FAILURE;
-    }
-    fclose(f);
-
-    /* split the buffer including null byte */
-    #define LEN 1024
-    int i=0,j=0,k=0; int left = 1;
-    char *key="", *val="";
-    char larr[LEN]="", rarr[LEN]="";
-
-    for(i=0; i < fileLen; i++)
-    {
-        char tmp[4];
-        sprintf(tmp, "%c", *(buffer+i));
-
-        if (left==1 && j<LEN)
-            larr[j++] = tmp[0];
-        else if(left==0 && k<LEN)
-            rarr[k++] = tmp[0];
-
-        if(!memcmp(tmp,"=",1)){
-            left=0;
-            larr[j-1]='\0';
-        }
-        if (!memcmp(tmp,"\x00",1)){
-            key = larr; val = rarr;
-            libinject_nvram_set(key, val);
-            j=0; k=0; left=1;
-            memset(larr, 0, LEN); memset(rarr, 0, LEN);
+            if (left && c == '=') {
+                left = 0;
+            } else if (c == '\0') {
+                key[j] = val[k] = '\0';
+                libinject_nvram_set(key, val);
+                j = k = 0;
+                left = 1;
+            } else if (left && j < LEN) {
+                key[j++] = c;
+            } else if (!left && k < LEN) {
+                val[k++] = c;
+            }
         }
     }
-    return E_SUCCESS;
+    libinject_close(fd);
+    return got < 0 ? E_FAILURE : E_SUCCESS;
 }
 
 /* Atheros/Broadcom NVRAM */
@@ -796,96 +678,71 @@ int libinject_nvram_get_nvramspace(void) {
 
 char *libinject_nvram_nget(const char *fmt, ...) {
     va_list va;
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return NULL;
+    char temp[BUFFER_SIZE];
+    int ok;
     va_start(va, fmt);
-    vsnprintf(temp, BUFFER_SIZE, fmt, va);
+    ok = _libinject_format(temp, fmt, va);
     va_end(va);
-    char *result = libinject_nvram_get(temp);
-    free(temp);
-    return result;
+    return ok ? libinject_nvram_get(temp) : NULL;
 }
 
 int libinject_nvram_nset(const char *val, const char *fmt, ...) {
     va_list va;
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
+    char temp[BUFFER_SIZE];
+    int ok;
     va_start(va, fmt);
-    vsnprintf(temp, BUFFER_SIZE, fmt, va);
+    ok = _libinject_format(temp, fmt, va);
     va_end(va);
-
-    int ret = libinject_nvram_set(temp, val);
-    free(temp);
-    return ret;
+    return ok ? libinject_nvram_set(temp, val) : E_FAILURE;
 }
 
 int libinject_nvram_nset_int(const int val, const char *fmt, ...) {
     va_list va;
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
+    char temp[BUFFER_SIZE];
+    int ok;
     va_start(va, fmt);
-    vsnprintf(temp, BUFFER_SIZE, fmt, va);
+    ok = _libinject_format(temp, fmt, va);
     va_end(va);
-
-    int ret = libinject_nvram_set_int(temp, val);
-    free(temp);
-    return ret;
+    return ok ? libinject_nvram_set_int(temp, val) : E_FAILURE;
 }
 
 int libinject_nvram_nmatch(const char *val, const char *fmt, ...) {
     va_list va;
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
+    char temp[BUFFER_SIZE];
+    int ok;
     va_start(va, fmt);
-    vsnprintf(temp, BUFFER_SIZE, fmt, va);
+    ok = _libinject_format(temp, fmt, va);
     va_end(va);
-
-    int ret = libinject_nvram_match(temp, val);
-    free(temp);
-    return ret;
+    return ok ? libinject_nvram_match(temp, val) : E_FAILURE;
 }
 
 /* Realtek */
 int libinject_apmib_get(const int key, void *buf) {
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return 0;
-    memset(temp, 0, BUFFER_SIZE);
+    char temp[12];
     int res;
-    snprintf(temp, BUFFER_SIZE, "%d", key);
+    libinject_itoa(temp, key);
     if ((res = libinject_nvram_get_int(temp))) {
         (*(int32_t *) buf) = res;
     }
-    free(temp);
     return res;
 }
 
 int libinject_apmib_set(const int key, void *buf) {
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
-    snprintf(temp, BUFFER_SIZE, "%d", key);
-    int ret = libinject_nvram_set_int(temp, ((int32_t *) buf)[0]);
-    free(temp);
-    return ret;
+    char temp[12];
+    libinject_itoa(temp, key);
+    return libinject_nvram_set_int(temp, ((int32_t *) buf)[0]);
 }
 
 /* Netgear ACOS */
 
 int libinject_WAN_ith_CONFIG_GET(char *buf, const char *fmt, ...) {
     va_list va;
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
+    char temp[BUFFER_SIZE];
+    int ok;
     va_start(va, fmt);
-    vsnprintf(temp, BUFFER_SIZE, fmt, va);
+    ok = _libinject_format(temp, fmt, va);
     va_end(va);
-
-    int ret = libinject_nvram_get_buf(temp, buf, USER_BUFFER_SIZE);
-    free(temp);
-    return ret;
+    return ok ? libinject_nvram_get_buf(temp, buf, USER_BUFFER_SIZE) : E_FAILURE;
 }
 
 /* ZyXel / Edimax */
@@ -934,9 +791,9 @@ int libinject_envram_get(const char* key, char *buf) {
 
 int libinject_envram_getf(const char* key, const char *fmt, ...) {
     va_list va;
-    char *val = libinject_nvram_get(key);
+    char val[BUFFER_SIZE];
 
-    if (!val) {
+    if (!vsscanf || libinject_nvram_get_buf(key, val, BUFFER_SIZE) != E_SUCCESS) {
         return !E_SUCCESS;
     }
 
@@ -944,7 +801,6 @@ int libinject_envram_getf(const char* key, const char *fmt, ...) {
     vsscanf(val, fmt, va);
     va_end(va);
 
-    free(val);
     return !E_FAILURE;
 }
 
@@ -954,16 +810,12 @@ int libinject_envram_set(const char *key, const char *val) {
 
 int libinject_envram_setf(const char* key, const char* fmt, ...) {
     va_list va;
-    char *temp = malloc(BUFFER_SIZE);
-    if (!temp) return E_FAILURE;
-    memset(temp, 0, BUFFER_SIZE);
+    char temp[BUFFER_SIZE];
+    int ok;
     va_start(va, fmt);
-    vsnprintf(temp, BUFFER_SIZE, fmt, va);
+    ok = _libinject_format(temp, fmt, va);
     va_end(va);
-
-    int ret = !libinject_nvram_set(key, temp);
-    free(temp);
-    return ret;
+    return ok ? !libinject_nvram_set(key, temp) : !E_FAILURE;
 }
 
 int libinject_envram_unset(const char *key) {

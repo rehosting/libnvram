@@ -83,6 +83,8 @@ int libinject_strncmp(const char *s1, const char *s2, size_t n) {
 
 char *_libinject_minimal_getenv(const char *name) {
     size_t len = _libinject_minimal_strlen(name);
+    // clearenv() sets environ to NULL
+    if (!&environ || !environ) return NULL;
     for (char **env = environ; *env; ++env) {
         if (_libinject_minimal_strncmp(0, len, *env, name) == 0 && (*env)[len] == '=') {
             return *env + len + 1; // Return the value part of the KEY=value pair
