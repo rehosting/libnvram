@@ -177,6 +177,7 @@ int libinject_nvram_clear(void) {
         if (rv < 0 && rv != -LIBINJECT_ENOENT) {
             PRINT_MSG("Unable to unlink %s!\n", path);
             ret = E_FAILURE;
+            continue;
         }
         // Clear is really a bunch of unsets
         _libinject_report(NVRAM_LOG_SET, 110, path, NULL);
@@ -540,8 +541,6 @@ int libinject_nvram_set(const char *key, const char *val) {
         libinject_nvram_init();
     }
 
-    _libinject_report(NVRAM_LOG_SET, 109, path, val);
-
     if (!fits) {
         PRINT_MSG("Not a file name: %s!\n", key);
         return E_FAILURE;
@@ -550,6 +549,8 @@ int libinject_nvram_set(const char *key, const char *val) {
     dirfd = _libinject_dir_lock();
 
     rv = libinject_replace(path, val, len);
+    // With the lock held, so the host sees changes in the order they're made
+    if (rv == 0) _libinject_report(NVRAM_LOG_SET, 109, path, val);
     _libinject_dir_unlock(dirfd);
     if (rv < 0) {
         PRINT_MSG("Unable to write value: %s to key: %s!\n", val, path);
@@ -594,8 +595,6 @@ int libinject_nvram_unset(const char *key) {
         libinject_nvram_init();
     }
 
-    _libinject_report(NVRAM_LOG_SET, 110, path, NULL);
-
     if (!fits) {
         PRINT_MSG("Not a file name: %s!\n", key);
         return E_FAILURE;
@@ -603,6 +602,7 @@ int libinject_nvram_unset(const char *key) {
 
     dirfd = _libinject_dir_lock();
     rv = libinject_unlink(path);
+    if (rv == 0 || rv == -LIBINJECT_ENOENT) _libinject_report(NVRAM_LOG_SET, 110, path, NULL);
     _libinject_dir_unlock(dirfd);
     if (rv < 0 && rv != -LIBINJECT_ENOENT) {
         PRINT_MSG("Unable to unlink %s!\n", path);
