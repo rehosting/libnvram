@@ -1,0 +1,62 @@
+# Where the tests' toolchains come from: name, URL, sha256. "build": built from musl's
+# source with clang, as nobody publishes one. "same-as": the same files as another.
+# "none": the library is built, and its symbols checked, but nothing runs.
+# Left out: glibc for powerpc64, which has another ABI than penguin's library, and
+# uClibc for powerpc64, powerpc64le, mips64*_n64 and loongarch64: no public build.
+musl https://deb.debian.org/debian/pool/main/m/musl/musl_1.2.5.orig.tar.gz a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4
+compiler-rt https://github.com/llvm/llvm-project/releases/download/llvmorg-20.1.8/compiler-rt-20.1.8.src.tar.xz 15277402f6fd63397c0917a5c7171cda82d16d226094b828c1ed0f58f73b9c69
+armel-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--glibc--stable-2018.11-1.tar.bz2 f6d91d016e0025c927e68a9cf62e4c49a88b46b6f26eb0f52ddd22265588aafe
+armel-musl https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--musl--stable-2018.11-1.tar.bz2 4794bea0ed1c47f97f7af7b956dd1838e345ce7f01bdbb3c052ccc90848c2ac5
+armel-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/armv5-eabi/tarballs/armv5-eabi--uclibc--stable-2018.11-1.tar.bz2 198d4a32899e3bfd4dbbc7c59fa1b8da9fa9b5d3ecc02c55fc64f470e8ca2fbb
+armhf-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs/armv7-eabihf--glibc--stable-2018.11-1.tar.bz2 c8d4d3ca70442652e0e72f57ae6e878375640508f1e08de3152f63414c43b2e4
+armhf-musl https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs/armv7-eabihf--musl--stable-2018.11-1.tar.bz2 bd05347e62ef31143a6a8556b81016158bc2ab3aa1b3e1b2266056fe0112fefa
+armhf-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/armv7-eabihf/tarballs/armv7-eabihf--uclibc--stable-2018.11-1.tar.bz2 a0300cf5765436607e50d010abbe88a71b2447c40cd9ccd1a733a6e43608f081
+aarch64-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/aarch64--glibc--stable-2018.11-1.tar.bz2 abae0522480b9f37ff6cee4249e147e7cb78e1997cc6f76dba7e0fb8ec04221d
+aarch64-musl https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/aarch64--musl--stable-2018.11-1.tar.bz2 ce2d60c4f33cdc1c09ab8e10316b76639da71c4af1ab1948f3547fc05b814796
+aarch64-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/aarch64/tarballs/aarch64--uclibc--stable-2018.11-1.tar.bz2 0c95624193ed2c09e659ff6b85c5fdd0d35db3190f647547c9684a5be9beb6fc
+ppc-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/powerpc-e300c3/tarballs/powerpc-e300c3--glibc--stable-2020.08-1.tar.bz2 77d215d650850af65c3ac1792dcf100322f3dfea78ba174118197ec0c8a49807
+ppc-musl https://toolchains.bootlin.com/downloads/releases/toolchains/powerpc-e300c3/tarballs/powerpc-e300c3--musl--stable-2020.08-1.tar.bz2 129d9aab59e9edfc68739b612f2ee4abce5679830250fbcd50b89ec3d2c865c5
+ppc-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/powerpc-e300c3/tarballs/powerpc-e300c3--uclibc--stable-2020.08-1.tar.bz2 1057b488623a80037558a1439555b1a15b25a4d7f42dc49d0169349592ad5b3e
+ppc64-musl https://toolchains.bootlin.com/downloads/releases/toolchains/powerpc64-power8/tarballs/powerpc64-power8--musl--stable-2018.11-1.tar.bz2 8afcb95d3ddc2eea34698c178e3c45ccc80674fb7eab64f1c5c3a5d95e63ce94
+ppcle-musl none -
+ppc64le-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/powerpc64le-power8/tarballs/powerpc64le-power8--glibc--stable-2018.11-1.tar.bz2 74866a065101bc9d0a1b70bca5be723970f6c31131e3157cf4c3718f82e2adf0
+ppc64le-musl https://toolchains.bootlin.com/downloads/releases/toolchains/powerpc64le-power8/tarballs/powerpc64le-power8--musl--stable-2018.11-1.tar.bz2 072ad71ce5389558a15c63fcdd58281aa7918ec2cd8b5985148aa9d8aec8d03e
+riscv64-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/riscv64-lp64d/tarballs/riscv64-lp64d--glibc--stable-2021.11-1.tar.bz2 70fe7d9fc74220b08b2ae0d3527641f4b938a1e4eb6bb305b2ac68fa76f2d6a4
+riscv64-musl https://toolchains.bootlin.com/downloads/releases/toolchains/riscv64-lp64d/tarballs/riscv64-lp64d--musl--stable-2021.11-1.tar.bz2 42ca8024547e51e6126e3c9e711d80815aa4b2997900dfc8af4b9514105e8b78
+riscv64-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/riscv64-lp64d/tarballs/riscv64-lp64d--uclibc--stable-2024.05-1.tar.xz 1c336b0cc87a1c01a434b3666d4867f033c9f7844b0eb84887d32f309ba9ce6f
+mipsel-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/mips32el/tarballs/mips32el--glibc--stable-2018.11-1.tar.bz2 5b838521093a9b8c521ff518cc33e80ce8649b1c795013a47e167b79c175c049
+mipsel-musl https://toolchains.bootlin.com/downloads/releases/toolchains/mips32el/tarballs/mips32el--musl--stable-2018.11-1.tar.bz2 080fe64bbde02f3e9edf6d5a69978f8c279d9bf4c0c523299e9e70d15252088c
+mipsel-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/mips32el/tarballs/mips32el--uclibc--stable-2018.11-1.tar.bz2 53cbb092b0d4276055ba8e31d630d68d71da4a758e848ef36e557d3a492d2cc1
+mipseb-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--glibc--stable-2018.11-1.tar.bz2 d908c4a2547dfd9a97c3e3bc7538db83e32222a8dd791762017fb03fc548afe5
+mipseb-musl https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--musl--stable-2018.11-1.tar.bz2 18fe6730c4c249c0c9df9102214ca2e108eb70f9e2a0b9b919979522f6a7f24a
+mipseb-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/mips32/tarballs/mips32--uclibc--stable-2018.11-1.tar.bz2 b7fd4d0381fd779bf8258fb9d85fd4df982a6befeffdd36762ae6727ce0a5bf8
+mips64el_o32-glibc same-as mipsel-glibc
+mips64el_o32-musl same-as mipsel-musl
+mips64el_o32-uclibc same-as mipsel-uclibc
+mips64eb_o32-glibc same-as mipseb-glibc
+mips64eb_o32-musl same-as mipseb-musl
+mips64eb_o32-uclibc same-as mipseb-uclibc
+mips64el_n32-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/mips64el-n32/tarballs/mips64el-n32--glibc--stable-2018.11-1.tar.bz2 f247776f49fbe7dcfab7d80ea1a1d66179c42d6c68314d61f4571c077aca692b
+mips64el_n32-musl https://toolchains.bootlin.com/downloads/releases/toolchains/mips64el-n32/tarballs/mips64el-n32--musl--stable-2021.11-1.tar.bz2 c9c895ea09900ec5c63931af0716cf12f48f7c9826629ac48c4cee4e596af5ee
+mips64el_n32-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/mips64el-n32/tarballs/mips64el-n32--uclibc--stable-2018.11-1.tar.bz2 9a28f0c0fc7dc92a1aa6f4a7cf48a69ead79405d1555f33ce2e01a8970e5bce6
+mips64eb_n32-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/mips64-n32/tarballs/mips64-n32--glibc--stable-2018.11-1.tar.bz2 08dfd2d10d306d3b5f02e44361f4e2660453c48094e2fda172a6a7f6ab4b06b9
+mips64eb_n32-musl https://toolchains.bootlin.com/downloads/releases/toolchains/mips64-n32/tarballs/mips64-n32--musl--stable-2021.11-1.tar.bz2 ac997df9a0f82f0ce60ac904ce75245741fa432c4d85c8e8ae88c35296dfaa99
+mips64eb_n32-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/mips64-n32/tarballs/mips64-n32--uclibc--stable-2018.11-1.tar.bz2 aa48c743fdf4526cd5a50d9723517af193dd8832eabee453b501fa6d7916c93c
+mips64el_n64-glibc https://deb.debian.org/debian/pool/main/c/cross-toolchain-base-mipsen/libc6-mips64el-cross_2.36-8cross2_all.deb 2da29d0d6cd2a259eb6187d4d3925dbace1d249a97c963f260e81bc668284611
+mips64el_n64-glibc https://deb.debian.org/debian/pool/main/c/cross-toolchain-base-mipsen/libc6-dev-mips64el-cross_2.36-8cross2_all.deb f260396552add0ea9bed019d64310fae980b890bbf84b08f2a0396ad76f754aa
+mips64el_n64-glibc https://deb.debian.org/debian/pool/main/c/cross-toolchain-base-mipsen/linux-libc-dev-mips64el-cross_6.1.8-1cross2_all.deb 03b5778bb900f1edae3d62268e806027b23e81c4607d17831e85acadf1c74358
+mips64el_n64-musl build musl
+mips64eb_n64-glibc https://deb.debian.org/debian/pool/main/c/cross-toolchain-base-mipsen/libc6-mips64-cross_2.36-8cross2_all.deb 5a37ccaa5eba39f9cee5d7ce991b08d2f0ebb0c5634e1eef180ec92cc4bcd11a
+mips64eb_n64-glibc https://deb.debian.org/debian/pool/main/c/cross-toolchain-base-mipsen/libc6-dev-mips64-cross_2.36-8cross2_all.deb 38b24ec4ceb69caba7d408652a9ff1dc3682536f6e90d81bc90be679afc7c950
+mips64eb_n64-glibc https://deb.debian.org/debian/pool/main/c/cross-toolchain-base-mipsen/linux-libc-dev-mips64-cross_6.1.8-1cross2_all.deb 3aa1701a35a075db7d5912e4ae4197d8efd245f69d2329b85a8c6d3c5252afdf
+mips64eb_n64-musl build musl
+x86_64-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/x86-64/tarballs/x86-64--glibc--stable-2021.11-5.tar.bz2 6fe812add925493ea0841365f1fb7ca17fd9224bab61a731063f7f12f3a621b0
+x86_64-musl https://toolchains.bootlin.com/downloads/releases/toolchains/x86-64/tarballs/x86-64--musl--stable-2021.11-5.tar.bz2 2943617f6537ca195a66fb9db4a801a5dd1c108741c400d530d558d06908dd75
+x86_64-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/x86-64/tarballs/x86-64--uclibc--stable-2021.11-5.tar.bz2 e68fd1b23f4a5c5132f2122e4012c17eb24e5179b2ff45bb793a27ac30dd454f
+i386-glibc https://toolchains.bootlin.com/downloads/releases/toolchains/x86-i686/tarballs/x86-i686--glibc--stable-2018.11-1.tar.bz2 023c737db573d3c8533a41204f51fc82bb1b754fa7c67a2d41d697bb8ffe345a
+i386-musl https://toolchains.bootlin.com/downloads/releases/toolchains/x86-i686/tarballs/x86-i686--musl--stable-2018.11-1.tar.bz2 f4c567205c036b72539692bf28d7d7bcb04c742c1b958a2207acc049c15906e6
+i386-uclibc https://toolchains.bootlin.com/downloads/releases/toolchains/x86-i686/tarballs/x86-i686--uclibc--stable-2018.11-1.tar.bz2 526a6e39743d0466f857d02c03048a219df059676be8681dbaeb20498ac49778
+loongarch64-glibc https://deb.debian.org/debian/pool/main/c/cross-toolchain-base-ports/libc6-loong64-cross_2.41-11cross1_all.deb 14e7364dab96d2f1b21df9224550c9da2a55573d259dbd85c2ca9dc00d1b0daf
+loongarch64-glibc https://deb.debian.org/debian/pool/main/c/cross-toolchain-base-ports/libc6-dev-loong64-cross_2.41-11cross1_all.deb c1b1ffd9809728c753739bf76681a5eb1eceefb6f5876b1d2b8d6b9301705473
+loongarch64-glibc https://deb.debian.org/debian/pool/main/c/cross-toolchain-base-ports/linux-libc-dev-loong64-cross_6.12.38-1cross1_all.deb b30c0c8a0d1a8480695b498c1791c930df489b94b26d15ccafa37bfc2e37f3ed
+loongarch64-musl build musl

@@ -64,4 +64,11 @@ the NVRAM library by defining a default value, adding a source of default
 values, or writing a shim function to call into this library to perform a
 NVRAM-related operation.
 
+Tests
+-----
+
+`tests/run.py` builds the library for every ABI and runs it under QEMU user
+mode with glibc, musl and uClibc (the machine's own ABI directly). It says what it needs with `--help`. Failures
+that are known are in `tests/expected-failures.txt`, with the reason.
+
 Pull requests are greatly appreciated!
