@@ -37,6 +37,7 @@
 
 #define LIBINJECT_ENOENT 2
 #define LIBINJECT_EINTR 4
+#define LIBINJECT_EISDIR 21
 
 /* Strings */
 

@@ -51,7 +51,6 @@ process/killed_with_the_lock_leaves_a_child | * | bug: a forked child keeps the 
 
 # Storage
 store/chroot | * | 9.7, unconfirmed: after a chroot the store's directory is gone
-getall/skips_a_directory | * | bug: a directory in the store appears in getall
 
 # Loading
 all | ppc-uclibc | programs crash in this libc's loader when a preloaded library built by clang and lld calls a function through its PLT; cause unknown

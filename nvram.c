@@ -454,7 +454,7 @@ int libinject_nvram_getall(char *buf, size_t len) {
     char path[KEY_PATH_SIZE];
     const char *name;
     libinject_dir dir;
-    size_t pos = 0;
+    size_t pos = 0, start;
     long got;
     int ret = E_SUCCESS;
     int dirfd;
@@ -478,6 +478,7 @@ int libinject_nvram_getall(char *buf, size_t len) {
             continue;
         }
 
+        start = pos;
         // Each entry is "key=value", with a NUL
         if (pos >= len) {
             ret = E_FAILURE;
@@ -499,7 +500,10 @@ int libinject_nvram_getall(char *buf, size_t len) {
             break;
         }
         got = libinject_read(fd, buf + pos, len - pos);
-        if (got < 0 || (size_t)got == len - pos) {
+        if (got == -LIBINJECT_EISDIR) {
+            pos = start;
+            buf[pos] = '\0';
+        } else if (got < 0 || (size_t)got == len - pos) {
             PRINT_MSG("Unable to read key: %s!\n", path);
             buf[pos] = '\0';
             ret = E_FAILURE;

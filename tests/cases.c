@@ -825,6 +825,8 @@ CASE("getall/skips_a_directory") {
     nvram_getall(buf, 500);
     CHECK(has_entry(buf, 3, "a=1"));
     CHECK(has_entry(buf, 3, "z=2"));
+    INT(nvram_getall(buf, 500), success);
+    CHECK(!has_entry(buf, 3, "dir="));
 }
 
 /* --- Lists --- */
