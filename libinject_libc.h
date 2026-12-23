@@ -134,6 +134,13 @@ LIBINJECT_FN void libinject_close(int fd) {
     libinject_syscall6(SYS_close, fd, 0, 0, 0, 0, 0);
 }
 
+/* flock(), again if a signal interrupts it. */
+LIBINJECT_FN int libinject_flock(int fd, int op) {
+    int ret;
+    do ret = libinject_syscall6(SYS_flock, fd, op, 0, 0, 0, 0); while (ret == -LIBINJECT_EINTR);
+    return ret;
+}
+
 LIBINJECT_FN int libinject_exists(const char *path) {
     return libinject_syscall6(SYS_faccessat, AT_FDCWD, (long)path, 0, 0, 0, 0) == 0;
 }
