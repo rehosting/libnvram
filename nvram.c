@@ -691,6 +691,11 @@ int libinject_parse_nvram_from_file(const char *file)
             }
         }
     }
+    if (!left) {
+        // The last entry, if the file doesn't end with a null byte
+        key[j] = val[k] = '\0';
+        libinject_nvram_set(key, val);
+    }
     libinject_close(fd);
     return got < 0 ? E_FAILURE : E_SUCCESS;
 }
