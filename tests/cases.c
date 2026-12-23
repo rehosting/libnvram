@@ -658,6 +658,22 @@ CASE("characters/slash_in_key_and_getall") {
 CASE("characters/key_cannot_leave_the_store") {
     nvram_set("../escaped", "v");
     CHECK(access(STORE "/../escaped", F_OK));
+    CHECK(!mkdir(STORE "/dir", 0755));
+    nvram_set("dir/../../escaped", "v");
+    CHECK(access(STORE "/../escaped", F_OK));
+    CHECK(nvram_set("..name", "v") == success);
+    STR(nvram_get("..name"), "v");
+}
+CASE("characters/key_outside_the_store") {
+    int fd = open(STORE "/../outside", O_WRONLY | O_CREAT, 0644);
+    char buf[20];
+    CHECK(write(fd, "5", 1) == 1);
+    close(fd);
+    nvram_get_buf("../outside", buf, 20);
+    STR(buf, "");
+    INT(nvram_get_int("../outside"), 0);
+    nvram_unset("../outside");
+    CHECK(!access(STORE "/../outside", F_OK));
 }
 CASE("characters/dots_as_key") {
     char *v;

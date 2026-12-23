@@ -57,11 +57,17 @@ static void _libinject_dir_unlock(int dirfd) {
     return;
 }
 
-// Sets path to key's file. Returns 0 if key is too long to be a file name.
+// Sets path to key's file. Returns 0 if key is too long to be a file name, or has
+// a "/../" in it, which would lead out of the store.
 static int _libinject_key_path(char path[KEY_PATH_SIZE], const char *key) {
+    const char *p;
     path[0] = '\0';
     libinject_append(path, KEY_PATH_SIZE, MOUNT_POINT);
-    return libinject_append(path, KEY_PATH_SIZE, key);
+    if (!libinject_append(path, KEY_PATH_SIZE, key)) return 0;
+    for (p = path; *p; p++) {
+        if (p[0] == '/' && p[1] == '.' && p[2] == '.' && (p[3] == '/' || !p[3])) return 0;
+    }
+    return 1;
 }
 
 // Tells the host about an access, if it asked for that kind (an NVRAM_LOG_*).
@@ -506,7 +512,7 @@ int libinject_nvram_set(const char *key, const char *val) {
     _libinject_report(NVRAM_LOG_SET, 109, path, val);
 
     if (!fits) {
-        PRINT_MSG("Key too long: %s!\n", key);
+        PRINT_MSG("Not a file name: %s!\n", key);
         return E_FAILURE;
     }
 
@@ -567,7 +573,7 @@ int libinject_nvram_unset(const char *key) {
     _libinject_report(NVRAM_LOG_SET, 110, path, NULL);
 
     if (!fits) {
-        PRINT_MSG("Key too long: %s!\n", key);
+        PRINT_MSG("Not a file name: %s!\n", key);
         return E_FAILURE;
     }
 
