@@ -1,0 +1,55 @@
+name: Test
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install clang and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-20 lld-20 qemu-user-static make
+          # The tests mount and chroot, in a user namespace
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Restore the test toolchains
+        id: toolchains
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/libnvram-tests
+          key: toolchains-${{ hashFiles('tests/toolchains.txt', 'tests/run.py') }}
+          restore-keys: toolchains-
+
+      - name: Download what is missing of them
+        run: tests/run.py --fetch
+
+      - name: Save them
+        if: steps.toolchains.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/libnvram-tests
+          key: toolchains-${{ hashFiles('tests/toolchains.txt', 'tests/run.py') }}
+
+      - name: Test
+        run: tests/run.py --results results.txt
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: results.txt
+          if-no-files-found: ignore
