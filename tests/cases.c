@@ -732,7 +732,7 @@ CASE("null/getall") { char b[9]; CHECK(nvram_getall(NULL, 10) != success); CHECK
 CASE("null/unset") { nvram_unset(NULL); }
 CASE("null/safe_unset") { nvram_safe_unset(NULL); }
 CASE("null/match_value") { put("key", "v"); INT(nvram_match("key", NULL), 0); }
-CASE("null/invmatch_value") { put("key", "v"); nvram_invmatch("key", NULL); }
+CASE("null/invmatch_value") { put("key", "v"); INT(nvram_invmatch("key", NULL), 0); }
 CASE("null/lists") {
     put("key", "v");
     nvram_list_add("key", NULL); nvram_list_del("key", NULL); nvram_list_exist("key", NULL, 0);

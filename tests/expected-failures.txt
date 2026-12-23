@@ -53,8 +53,6 @@ list/del | * | bug: the list functions compare from the second character of an e
 strings/polling_does_not_use_up_memory | * | 4.1, unconfirmed: each get leaks its result, and no caller frees it
 
 # Pointers and the program's own state
-null/match_value | * | bug: a NULL value crashes
-null/invmatch_value | * | bug: a NULL value crashes
 state/strstr_empty_in_empty | * | bug: libinject_strstr("", "") is NULL
 state/strcmp_bytes_over_127 | mips* i386-* x86_64-* loongarch64-* | bug: libinject_strcmp compares bytes over 127 as negative where char is signed
 process/killed_with_the_lock_leaves_a_child | * | bug: a forked child keeps the lock of a parent that was killed, so all others wait forever

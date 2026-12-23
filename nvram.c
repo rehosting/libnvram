@@ -603,13 +603,13 @@ int libinject_nvram_safe_unset(const char *key) {
 
 int libinject_nvram_match(const char *key, const char *val) {
     char temp[BUFFER_SIZE];
-    if (!key) {
-        PRINT_MSG("%s\n", "NULL key!");
+    if (!key || !val) {
+        PRINT_MSG("%s\n", "NULL key or value!");
         return E_FAILURE;
     }
 
     if (libinject_nvram_get_buf(key, temp, BUFFER_SIZE) != E_SUCCESS) {
-        return !val ? E_SUCCESS : E_FAILURE;
+        return E_FAILURE;
     }
 
     PRINT_MSG("%s (%s) ?= \"%s\"\n", key, temp, val);
@@ -626,8 +626,8 @@ int libinject_nvram_match(const char *key, const char *val) {
 }
 
 int libinject_nvram_invmatch(const char *key, const char *val) {
-    if (!key) {
-        PRINT_MSG("%s\n", "NULL key!");
+    if (!key || !val) {
+        PRINT_MSG("%s\n", "NULL key or value!");
         return E_FAILURE;
     }
 
