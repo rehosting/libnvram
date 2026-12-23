@@ -17,6 +17,7 @@
 
 #include <fcntl.h>
 #include <limits.h>
+#include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <sys/syscall.h>
@@ -147,6 +148,24 @@ LIBINJECT_FN int libinject_exists(const char *path) {
 
 LIBINJECT_FN int libinject_unlink(const char *path) {
     return libinject_syscall6(SYS_unlinkat, AT_FDCWD, (long)path, 0, 0, 0, 0);
+}
+
+/* A signal mask, as the kernel has it: 128 signals on MIPS, 64 elsewhere. */
+#ifdef __mips__
+typedef struct { unsigned long bits[16 / sizeof(long)]; } libinject_sigset;
+#else
+typedef struct { unsigned long bits[8 / sizeof(long)]; } libinject_sigset;
+#endif
+
+LIBINJECT_FN void libinject_block_signals(libinject_sigset *old) {
+    libinject_sigset all;
+    size_t i;
+    for (i = 0; i < sizeof(all.bits) / sizeof(long); i++) all.bits[i] = -1UL;
+    libinject_syscall6(SYS_rt_sigprocmask, SIG_SETMASK, (long)&all, (long)old, sizeof(all), 0, 0);
+}
+
+LIBINJECT_FN void libinject_restore_signals(const libinject_sigset *old) {
+    libinject_syscall6(SYS_rt_sigprocmask, SIG_SETMASK, (long)old, 0, sizeof(*old), 0, 0);
 }
 
 /* Reads until buf is full or the file ends. Returns the number of bytes read,

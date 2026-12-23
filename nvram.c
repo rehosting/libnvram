@@ -31,7 +31,14 @@ static int init = 0;
 static volatile int logging_enabled = 0;
 #define FIRMAE_NVRAM 1
 
+// The program's signal mask, while this process has the lock.
+static libinject_sigset saved_signals;
+
+// Signals wait until the lock is released. A handler that uses NVRAM would
+// otherwise wait forever for the call that it interrupted.
+// Returns -1 if there is no lock to take.
 static int _libinject_dir_lock() {
+    libinject_sigset signals;
     int dirfd;
     // If not initialized, check for existing mount before triggering NVRAM init
     if (!init) {
@@ -42,19 +49,27 @@ static int _libinject_dir_lock() {
     dirfd = libinject_open(MOUNT_POINT, O_DIRECTORY | O_RDONLY);
     if(dirfd < 0) {
        PRINT_MSG("Couldn't open %s\n", MOUNT_POINT);
+       return -1;
     }
+    libinject_block_signals(&signals);
     if(libinject_flock(dirfd, LOCK_EX) < 0) {
        PRINT_MSG("Couldn't lock %s\n", MOUNT_POINT);
+       libinject_restore_signals(&signals);
+       libinject_close(dirfd);
+       return -1;
     }
+    saved_signals = signals; // The lock protects it from other threads
     return dirfd;
 }
 
 static void _libinject_dir_unlock(int dirfd) {
+    libinject_sigset signals = saved_signals;
+    if (dirfd < 0) return;
     if(libinject_flock(dirfd, LOCK_UN) < 0) {
        PRINT_MSG("Couldn't unlock %s\n", MOUNT_POINT);
     }
     libinject_close(dirfd);
-    return;
+    libinject_restore_signals(&signals);
 }
 
 // Sets path to key's file. Returns 0 if key is too long to be a file name, or has
@@ -491,6 +506,7 @@ int libinject_nvram_getall(char *buf, size_t len) {
 
 int libinject_nvram_set(const char *key, const char *val) {
     char path[KEY_PATH_SIZE];
+    size_t len;
     int fits;
     int dirfd;
     int fd;
@@ -503,6 +519,7 @@ int libinject_nvram_set(const char *key, const char *val) {
 
     PRINT_MSG("%s = \"%s\"\n", key, val);
 
+    len = libinject_strlen(val); // Now, so that a bad pointer crashes without the lock
     fits = _libinject_key_path(path, key);
 
     if (!init) {
@@ -524,7 +541,7 @@ int libinject_nvram_set(const char *key, const char *val) {
         return E_FAILURE;
     }
 
-    rv = libinject_write(fd, val, libinject_strlen(val));
+    rv = libinject_write(fd, val, len);
     libinject_close(fd);
     _libinject_dir_unlock(dirfd);
     if (rv < 0) {

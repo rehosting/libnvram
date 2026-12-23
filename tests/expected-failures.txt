@@ -60,7 +60,6 @@ null/invmatch_value | * | bug: a NULL value crashes
 state/strstr_empty_in_empty | * | bug: libinject_strstr("", "") is NULL
 state/strcmp_bytes_over_127 | mips* i386-* x86_64-* loongarch64-* | bug: libinject_strcmp compares bytes over 127 as negative where char is signed
 process/killed_with_the_lock_leaves_a_child | * | bug: a forked child keeps the lock of a parent that was killed, so all others wait forever
-signal/handler_uses_nvram_during_a_call | * | bug: a signal handler that uses NVRAM waits forever for the call it interrupted
 
 # Storage
 store/chroot | * | 9.7, unconfirmed: after a chroot the store's directory is gone

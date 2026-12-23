@@ -1403,8 +1403,23 @@ CASE_MAY_HANG("signal/handler_uses_nvram_during_a_call") {
     }
     wait_until_held();
     kill(p, SIGUSR1);
+    usleep(50000);
+    release_fifo(); /* So that nvram_get can end: the handler may wait for that */
     waitpid(p, &st, 0);
     INT(st, 0);
+}
+CASE("signal/mask_is_kept") {
+    sigset_t set, now;
+    char buf[50];
+    int i;
+    sigemptyset(&set);
+    sigaddset(&set, SIGUSR2);
+    sigaddset(&set, 40);
+    CHECK(!sigprocmask(SIG_SETMASK, &set, NULL));
+    nvram_set("key", "v"); nvram_get("key"); nvram_get_int("key"); nvram_getall(buf, 50); nvram_getall(buf, 2);
+    nvram_unset("key"); nvram_commit(); nvram_clear();
+    CHECK(!sigprocmask(SIG_SETMASK, NULL, &now));
+    for (i = 1; i < 64; i++) if (i != 32 && i != 33) INT(sigismember(&now, i) == 1, i == SIGUSR2 || i == 40);
 }
 static void do_nothing(int sig) {}
 CASE("signal/does_not_break_the_lock") {
