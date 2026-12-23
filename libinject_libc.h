@@ -20,6 +20,7 @@
 #include <signal.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <sys/syscall.h>
 
 #include "libinject_syscall.h"
@@ -192,6 +193,41 @@ LIBINJECT_FN int libinject_write(int fd, const void *buf, size_t size) {
         size -= n;
     }
     return 0;
+}
+
+/* Replaces what is in the file path with the size bytes of val. If they don't fit
+ * on the file system, what was there stays. Returns 0 or an error.
+ * Needs a lock against other writers. */
+LIBINJECT_FN int libinject_replace(const char *path, const char *val, size_t size) {
+    /* The smallest page. A file that isn't empty has one, so this much always fits. */
+    enum { PAGE = 4096 };
+    int flags = O_WRONLY | (size <= PAGE ? O_TRUNC : 0);
+    int created = 0, ret;
+    long old = 0;
+    int fd = libinject_open(path, flags);
+
+    if (fd == -LIBINJECT_ENOENT) {
+        created = 1;
+        fd = libinject_open(path, flags | O_CREAT);
+    }
+    if (fd < 0) return fd;
+
+    if (size > PAGE && !created) {
+        old = libinject_syscall6(SYS_lseek, fd, 0, SEEK_END, 0, 0, 0);
+        if (old < 0) old = 0; /* Not a regular file */
+    }
+    /* First the part that needs more space */
+    ret = size > (size_t)old ? libinject_write(fd, val + old, size - old) : 0;
+    if (ret == 0 && old) {
+        libinject_syscall6(SYS_lseek, fd, 0, SEEK_SET, 0, 0, 0);
+        ret = libinject_write(fd, val, size < (size_t)old ? size : (size_t)old);
+        if (size < (size_t)old) old = size;
+        else old = 0;
+    }
+    if (ret < 0 || old) libinject_syscall6(SYS_ftruncate, fd, old, 0, 0, 0, 0);
+    libinject_close(fd);
+    if (ret < 0 && created) libinject_unlink(path);
+    return ret;
 }
 
 /* A directory listing. Close fd when done. */

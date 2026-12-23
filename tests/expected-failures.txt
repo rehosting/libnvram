@@ -63,7 +63,6 @@ process/killed_with_the_lock_leaves_a_child | * | bug: a forked child keeps the 
 
 # Storage
 store/chroot | * | 9.7, unconfirmed: after a chroot the store's directory is gone
-store/full_set_keeps_old_value | * | bug: a set that doesn't fit loses the old value too
 getall/skips_a_directory | * | bug: a directory in the store appears in getall
 
 # Loading

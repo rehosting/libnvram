@@ -1084,6 +1084,41 @@ CASE("store/full_set_keeps_old_value") {
     nvram_set("key", filled(9000, 'n'));
     STR(stored("key"), "old");
 }
+CASE("store/full_set_keeps_old_big_value") {
+    char *old = filled(9000, 'o');
+    remount("size=64k", 0);
+    put("key", old);
+    fill();
+    CHECK(nvram_set("key", filled(20000, 'n')) != success);
+    STR(stored("key"), old);
+    /* What needs no more space works */
+    INT(nvram_set("key", filled(9000, 'n')), success);
+    STR(stored("key"), filled(9000, 'n'));
+    INT(nvram_set("key", filled(5000, 'm')), success);
+    STR(stored("key"), filled(5000, 'm'));
+    INT(nvram_set("key", "small"), success);
+    STR(stored("key"), "small");
+}
+CASE("store/full_set_makes_no_key") {
+    remount("size=64k", 0);
+    fill();
+    nvram_set("small", "v"); nvram_set("big", filled(9000, 'n'));
+    CHECK(!stored("small"));
+    CHECK(!stored("big"));
+    remount("size=64k", 0);
+    put("empty", "");
+    nvram_set("empty", filled(100000, 'n'));
+    STR(stored("empty"), "");
+}
+CASE("store/sizes") {
+    static const int sizes[] = {0, 1, 4095, 4096, 4097, 9000, 8192, 20000, 4097, 5000, 100, 6000, 0};
+    unsigned i;
+    for (i = 0; i < sizeof(sizes) / sizeof(*sizes); i++) {
+        char *v = filled(sizes[i], 'a' + i);
+        INT(nvram_set("key", v), success);
+        STR(stored("key"), v);
+    }
+}
 CASE("store/full_then_freed") {
     remount("size=64k", 0);
     fill();

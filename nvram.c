@@ -509,7 +509,6 @@ int libinject_nvram_set(const char *key, const char *val) {
     size_t len;
     int fits;
     int dirfd;
-    int fd;
     int rv;
 
     if (!key || !val) {
@@ -535,14 +534,7 @@ int libinject_nvram_set(const char *key, const char *val) {
 
     dirfd = _libinject_dir_lock();
 
-    if ((fd = libinject_open(path, O_WRONLY | O_CREAT | O_TRUNC)) < 0) {
-        _libinject_dir_unlock(dirfd);
-        PRINT_MSG("Unable to open key: %s!\n", path);
-        return E_FAILURE;
-    }
-
-    rv = libinject_write(fd, val, len);
-    libinject_close(fd);
+    rv = libinject_replace(path, val, len);
     _libinject_dir_unlock(dirfd);
     if (rv < 0) {
         PRINT_MSG("Unable to write value: %s to key: %s!\n", val, path);
