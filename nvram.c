@@ -342,8 +342,7 @@ int libinject_nvram_get_buf(const char *key, char *buf, size_t sz) {
         }
         _libinject_report(NVRAM_LOG_GET, 107, path, NULL);
 #ifdef FIRMAE_NVRAM
-        // Key doesn't exist, set default empty value
-        buf[0] = '\0';
+        // Key doesn't exist, so the value is empty, as buf is now
         return E_SUCCESS;
 #else
         return E_FAILURE;
@@ -362,7 +361,6 @@ int libinject_nvram_get_buf(const char *key, char *buf, size_t sz) {
             //If key value is not found, make the default value to ""
             //if (!strcmp(key, "noinitrc")) // Weird magic constant from FirmAE
             //    return E_FAILURE;
-            buf[0] = '\0';
             return E_SUCCESS;
 #else
             return E_FAILURE;
@@ -372,7 +370,6 @@ int libinject_nvram_get_buf(const char *key, char *buf, size_t sz) {
     PRINT_MSG("\n\n[NVRAM] %d %s\n\n", (int)libinject_strlen(key), key);
     _libinject_report(NVRAM_LOG_GET, 108, path, NULL);
 
-    buf[0] = '\0';
     if (sz > 1 && (got = libinject_read(fd, buf, sz - 1)) > 0) {
         // The value is a string: clear anything after its end.
         len = libinject_strlen(buf);
