@@ -192,6 +192,23 @@ int libinject_nvram_close(void) {
     return E_SUCCESS;
 }
 
+// Finds an entry in a list, or returns NULL.
+static char *_libinject_list_find(char *list, const char *val) {
+    char *end;
+    for (; *list; list = *end ? end + 1 : end) {
+        char separator;
+        int differs;
+        for (end = list; *end && *end != LIST_SEP[0]; end++);
+        if (end == list) continue;
+        separator = *end;
+        *end = '\0';
+        differs = libinject_strcmp(list, val);
+        *end = separator;
+        if (!differs) return list;
+    }
+    return NULL;
+}
+
 int libinject_nvram_list_add(const char *key, const char *val) {
     char temp[BUFFER_SIZE];
 
@@ -209,7 +226,7 @@ int libinject_nvram_list_add(const char *key, const char *val) {
         return E_FAILURE;
     }
 
-    if (libinject_nvram_list_exist(key, val, LIST_MAGIC) != NULL) {
+    if (_libinject_list_find(temp, val)) {
         return E_SUCCESS;
     }
 
@@ -226,7 +243,6 @@ char *libinject_nvram_list_exist(const char *key, const char *val, int magic) {
     // Static, as the result points into it.
     static char match[BUFFER_SIZE];
     char temp[BUFFER_SIZE];
-    char *pos, *end;
 
     if (libinject_nvram_get_buf(key, temp, BUFFER_SIZE) != E_SUCCESS) {
         return (magic == LIST_MAGIC) ? NULL : (char *)E_FAILURE;
@@ -238,26 +254,19 @@ char *libinject_nvram_list_exist(const char *key, const char *val, int magic) {
         return (magic == LIST_MAGIC) ? NULL : (char *) E_FAILURE;
     }
 
-    for (pos = temp; *pos; pos = end) {
-        if (*pos == LIST_SEP[0]) {
-            end = pos + 1;
-            continue;
-        }
-        for (end = pos; *end && *end != LIST_SEP[0]; end++);
-        if (*end) *end++ = '\0';
-        if (!libinject_strcmp(pos + 1, val)) {
-            if (magic != LIST_MAGIC) return (char *) E_SUCCESS;
-            match[0] = '\0';
-            libinject_append(match, sizeof(match), pos + 1);
-            return match;
-        }
+    if (!_libinject_list_find(temp, val)) {
+        return (magic == LIST_MAGIC) ? NULL : (char *) E_FAILURE;
     }
-    return (magic == LIST_MAGIC) ? NULL : (char *) E_FAILURE;
+    if (magic != LIST_MAGIC) return (char *) E_SUCCESS;
+    match[0] = '\0';
+    libinject_append(match, sizeof(match), val);
+    return match;
 }
 
 int libinject_nvram_list_del(const char *key, const char *val) {
     char temp[BUFFER_SIZE];
     char *pos;
+    const char *rest;
 
     if (libinject_nvram_get_buf(key, temp, BUFFER_SIZE) != E_SUCCESS) {
         return E_SUCCESS;
@@ -269,11 +278,16 @@ int libinject_nvram_list_del(const char *key, const char *val) {
         return E_FAILURE;
     }
 
-    if ((pos = libinject_nvram_list_exist(key, val, LIST_MAGIC))) {
-        while (*pos && *pos != LIST_SEP[0]) {
-            *pos++ = LIST_SEP[0];
-        }
+    if (!(pos = _libinject_list_find(temp, val))) {
+        return E_SUCCESS;
     }
+    rest = pos + libinject_strlen(val);
+    if (*rest) {
+        rest++; // The separator after it
+    } else if (pos != temp) {
+        pos--; // The last entry: the separator before it
+    }
+    libinject_memcpy(pos, rest, libinject_strlen(rest) + 1);
 
     return libinject_nvram_set(key, temp);
 }

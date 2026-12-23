@@ -45,11 +45,6 @@ characters/key_starting_with_dot | * | 8.4, unconfirmed: getall skips a key that
 limits/get_longer_than_4095 | * | 8.6, unconfirmed: a value is cut at 4095 bytes
 apmib/get_zero | * | unconfirmed: a stored 0 can't be told from a missing key, so it isn't written to the buffer
 file/no_final_nul | * | bug: the last entry of a file is dropped if the file doesn't end with a NUL
-list/exist | * | bug: the list functions compare from the second character of an entry
-list/exist_whole_entries_only | * | bug: the list functions compare from the second character of an entry
-list/add_existing | * | bug: the list functions compare from the second character of an entry
-list/add_tail_of_existing | * | bug: the list functions compare from the second character of an entry
-list/del | * | bug: the list functions compare from the second character of an entry
 strings/polling_does_not_use_up_memory | * | 4.1, unconfirmed: each get leaks its result, and no caller frees it
 
 # Pointers and the program's own state

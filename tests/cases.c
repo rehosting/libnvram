@@ -868,6 +868,20 @@ CASE("list/del") {
     CHECK(strstr(stored("l"), "one"));
     CHECK(strstr(stored("l"), "three"));
 }
+static void del(const char *list, const char *val, const char *want) {
+    put("l", list);
+    nvram_list_del("l", val);
+    STR(stored("l"), want);
+}
+CASE("list/del_leaves_the_others") {
+    del("one" SEP "two" SEP "three", "one", "two" SEP "three");
+    del("one" SEP "two" SEP "three", "two", "one" SEP "three");
+    del("one" SEP "two" SEP "three", "three", "one" SEP "two");
+    del("one", "one", "");
+    del("xone" SEP "onex", "one", "xone" SEP "onex");
+    nvram_list_del("missing", "one");
+    CHECK(!stored("missing"));
+}
 CASE("list/del_missing") { put("l", "one"); nvram_list_del("l", "two"); STR(stored("l"), "one"); }
 
 /* --- Files of defaults --- */
