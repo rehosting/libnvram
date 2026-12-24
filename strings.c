@@ -51,7 +51,7 @@ int _libinject_minimal_strcmp(const char *s1, const char *s2, short do_log) {
             _libinject_log_match((match) {STRCMP, s1});
         }
     }
-    return s1[i] - s2[i];
+    return (unsigned char)s1[i] - (unsigned char)s2[i];
 }
 
 // XXX: weird arg order here which is critical - we don't want our dynamic analysis to
@@ -67,7 +67,7 @@ int _libinject_minimal_strncmp(short do_log, size_t n, const char *s1, const cha
                     _libinject_log_match((match) {STRNCMP, s1});
                 }
             }
-            return s1[i] - s2[i];
+            return (unsigned char)s1[i] - (unsigned char)s2[i];
         }
     }
     return 0;
@@ -83,6 +83,8 @@ int libinject_strncmp(const char *s1, const char *s2, size_t n) {
 
 char *_libinject_minimal_getenv(const char *name) {
     size_t len = _libinject_minimal_strlen(name);
+    // clearenv() sets environ to NULL
+    if (!&environ || !environ) return NULL;
     for (char **env = environ; *env; ++env) {
         if (_libinject_minimal_strncmp(0, len, *env, name) == 0 && (*env)[len] == '=') {
             return *env + len + 1; // Return the value part of the KEY=value pair
@@ -119,7 +121,7 @@ char *libinject_strstr(const char *haystack, const char *needle) {
         rv = portal_call2(104, (unsigned long)haystack, (unsigned long)needle);
     }
 
-    for (; *haystack; ++haystack) {
+    for (;; ++haystack) {
         const char *h = haystack;
         const char *n = needle;
 
@@ -132,9 +134,8 @@ char *libinject_strstr(const char *haystack, const char *needle) {
             // Found needle in haystack
             return (char *)haystack;
         }
+        if (!*haystack) return NULL;
     }
-
-    return NULL;
 }
 
 #endif

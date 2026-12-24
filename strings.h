@@ -7,7 +7,7 @@
 #define PAGE_IN(s) _libinject_page_in_str((volatile const char *)(s))
 
 #define TARGET_VALUE "DYNVALDYNVALDYNVAL"
-extern char **environ;
+extern char **environ __attribute__((weak)); // NULL address if the libc has none
 
 // Internal data types
 typedef enum {
@@ -20,13 +20,15 @@ typedef struct {
     const char* value;
 } match;
 
-// Internal methods
+// Internal methods: not exported
+#pragma GCC visibility push(hidden)
 void _libinject_log_match(match m);
 void _libinject_page_in_str(volatile const char *s);
 size_t _libinject_minimal_strlen(const char *s);
 int _libinject_minimal_strncmp(short do_log, size_t n, const char *s1, const char *s2);
 int _libinject_minimal_strcmp(const char *s1, const char *s2, short do_log);
 char *_libinject_minimal_getenv(const char *name);
+#pragma GCC visibility pop
 
 // External methods: getenv and strstr
 int libinject_strcmp(const char *s1, const char *s2);
