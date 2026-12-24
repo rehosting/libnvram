@@ -1,0 +1,74 @@
+# Tests that are known to fail: test | configurations (globs, ! excludes) | reason
+# When a test listed here passes, the run fails: remove the line.
+# Numbers such as 2.1 are rows of the survey of firmware that these tests were written from.
+# "varies:": it depends on what is left in a register, so passing is fine too.
+# "unconfirmed": the survey found no caller, or only one, that needs this.
+
+# Some firmware's own library behaves differently from ours (3.1 and so on are rows of the survey)
+zero-ok/set | * | 3.1: 0 means success for these callers; we return 1
+zero-ok/unset | * | 3.2: 0 means success for these callers; we return 1
+zero-ok/commit | * | 3.3: 0 means success for these callers; we return 1
+zero-ok/bufset | * | 3.4: 0 means success for these callers; we return 1
+zero-ok/getall | * | 3.5: 0 means success for these callers; we return 1
+zero-ok/init | * | 3.6, unconfirmed: 0 means success for these callers; we return 1
+missing-null/get | * | 2.1: NULL for a key that isn't set; we return an empty string
+missing-null/count_entries_loop | * | 2.2: counts entries until NULL, so with us it never ends
+missing-null/write_defaults_loop | * | 2.3: writes a default only after NULL, so with us it writes none
+missing-null/default_get_uses_second_argument | * | our header promises the second argument for a key that isn't set; we return an empty string
+defined-only/match_missing_and_empty | * | 2.7, unconfirmed: a key that isn't set doesn't match an empty string; with us it does
+defined-only/invmatch_missing | * | 2.8: invmatch means set and different; ours is true for a key that isn't set
+index-first/set_0 | * | 1.2: an index comes before the key; we take the index as the key
+index-first/set_1 | * | 1.2: an index comes before the key; we take the index as the key
+index-first/set_returns_0 | * | 1.2: an index comes before the key; we take the index as the key
+index-first/get_0 | * !mips* | 1.3: an index comes before the key; only MIPS has a fallback for it
+index-first/get_n | * | 1.4: an index comes before the key; we read it as a string and crash
+index-first/library_with_both_forms | * | 1.5: some functions of a library take an index and some don't
+index-first/two_indexes_two_values | * | 1.6, unconfirmed: each index has its own values; ours are shared
+handle-first/set_get_unset | * | 1.7: a handle comes before the key; we read its memory as the key
+handle-first/getall_returns_a_list | * | 1.8, unconfirmed: takes a handle and returns a linked list
+factory-default/default_get_ignores_current_value | * | 1.9: returns the built-in default only; we return the current value
+out-pointer/get_int | * | 1.10, unconfirmed: writes the number through a pointer; we return it
+acos/read_returns_0 | * | 11.1, unconfirmed: 0 means success; we return 1
+acos/all_functions_exist | * | 11.3, unconfirmed: some functions of this family don't exist here
+adv/lock_returns_0 | * | 11.4, unconfirmed: 0 means success; we return 1
+null/set_null_value_unsets | * | 7.1, unconfirmed: a NULL value unsets the key; we fail and keep it
+
+# Values, keys and limits
+getall/empty_store | * | 5.3: an empty store must give an empty string; the buffer is left as it was
+getall/ends_with_empty_string | * | 5.1, 5.2: the list must end with an empty string; the final NUL is missing
+int/get_int_stops_at_other_text | * | 6.1: must be atoi; other text is read as the bytes of an integer
+int/get_int_of_text_is_0 | * | 6.2, unconfirmed: must be atoi; text is read as the bytes of an integer
+int/get_int_of_hex_is_0 | * | 6.4, unconfirmed: must be atoi; text is read as the bytes of an integer
+characters/slash_in_key | * | 8.1: a key with a / can't be stored, because the key is used as a file name
+characters/slash_in_key_and_getall | * | 8.1: a key with a / can't be stored, because the key is used as a file name
+characters/key_cannot_leave_the_store | * | bug: a key like ../x is written outside the store's directory
+characters/key_starting_with_dot | * | 8.4, unconfirmed: getall skips a key that starts with a dot
+limits/get_longer_than_4095 | * | 8.6, unconfirmed: a value is cut at 4095 bytes
+limits/get_buf_size_0 | * | bug: writes to a buffer whose size is 0
+limits/get_buf_size_0_missing | * | bug: writes to a buffer whose size is 0
+apmib/get_zero | * | unconfirmed: a stored 0 can't be told from a missing key, so it isn't written to the buffer
+file/no_final_nul | * | bug: the last entry of a file is dropped if the file doesn't end with a NUL
+list/exist | * | bug: the list functions compare from the second character of an entry
+list/exist_whole_entries_only | * | bug: the list functions compare from the second character of an entry
+list/add_existing | * | bug: the list functions compare from the second character of an entry
+list/add_tail_of_existing | * | bug: the list functions compare from the second character of an entry
+list/del | * | bug: the list functions compare from the second character of an entry
+strings/polling_does_not_use_up_memory | * | 4.1, unconfirmed: each get leaks its result, and no caller frees it
+
+# Pointers and the program's own state
+null/match_value | * | bug: a NULL value crashes
+null/invmatch_value | * | bug: a NULL value crashes
+state/strstr_empty_in_empty | * | bug: libinject_strstr("", "") is NULL
+state/strcmp_bytes_over_127 | mips* i386-* x86_64-* loongarch64-* | bug: libinject_strcmp compares bytes over 127 as negative where char is signed
+process/killed_with_the_lock_leaves_a_child | * | bug: a forked child keeps the lock of a parent that was killed, so all others wait forever
+signal/does_not_break_the_lock | * | bug: a signal ends the wait for the lock, and the write goes on without it
+signal/handler_uses_nvram_during_a_call | * | bug: a signal handler that uses NVRAM waits forever for the call it interrupted
+
+# Storage
+store/chroot | * | 9.7, unconfirmed: after a chroot the store's directory is gone
+store/full_set_keeps_old_value | * | bug: a set that doesn't fit loses the old value too
+getall/skips_a_directory | * | bug: a directory in the store appears in getall
+
+# Loading
+all | ppc-uclibc | programs crash in this libc's loader when a preloaded library built by clang and lld calls a function through its PLT; cause unknown
+now/basic | ppc-uclibc | programs crash in this libc's loader when a preloaded library built by clang and lld calls a function through its PLT; cause unknown
